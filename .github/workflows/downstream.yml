@@ -242,7 +242,7 @@ jobs:
         env:
           CGO_LDFLAGS_ALLOW: "(-Wl,-wrap,pthread_create)|(-Wl,-z,now)"
         run: |
-          make
+          make CC=gcc
 
       - name: "Ensure offline mode (block image server)"
         run: |
