@@ -873,7 +873,7 @@ int replicationAppend(struct raft *r,
     for (i = 0; i < n_entries; i++) {
         struct raft_entry *entry = &entries[i];
         if (entry->type == RAFT_CHANGE) {
-            rv = membershipUncommittedChange(r, index, entry);
+            rv = membershipUncommittedChange(r, index + i, entry);
             if (rv != 0) {
                 goto err_after_trail_append;
             }

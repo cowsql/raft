@@ -513,3 +513,60 @@ TEST(raft_assign, NotLeader, setup, tear_down, 0, NULL)
 
     return MUNIT_OK;
 }
+
+/******************************************************************************
+ *
+ * Configuration entries received in a batch
+ *
+ *****************************************************************************/
+
+SUITE(batch)
+
+/* A follower that receives a configuration entry which is not the first entry
+ * of the batch, can change the configuration once it becomes leader. */
+TEST(batch, ConfigurationNotFirst, setup, tear_down, 0, NULL)
+{
+    struct fixture *f = data;
+    unsigned id;
+
+    /* Start a cluster with 3 voters. */
+    for (id = 1; id <= 3; id++) {
+        CLUSTER_SET_TERM(id, 1 /* term */);
+        CLUSTER_ADD_ENTRY(id, RAFT_CHANGE, 3 /* servers */, 3 /* voters */);
+        CLUSTER_START(id);
+    }
+    CLUSTER_ELAPSE(200);
+    munit_assert_int(raft_state(CLUSTER_RAFT(1)), ==, RAFT_LEADER);
+
+    /* The followers miss a command and a configuration change. */
+    CLUSTER_DISCONNECT(1, 2);
+    CLUSTER_DISCONNECT(2, 1);
+    CLUSTER_DISCONNECT(1, 3);
+    CLUSTER_DISCONNECT(3, 1);
+    CLUSTER_SUBMIT(1 /* ID */, COMMAND, 8 /* size */);
+    CLUSTER_SUBMIT(1 /* ID */, CHANGE, 4 /* n */, 3 /* V */, 0 /* S */);
+    CLUSTER_ELAPSE(40);
+
+    /* After reconnecting, they receive both entries in a single batch. */
+    CLUSTER_RECONNECT(1, 2);
+    CLUSTER_RECONNECT(2, 1);
+    CLUSTER_RECONNECT(1, 3);
+    CLUSTER_RECONNECT(3, 1);
+    CLUSTER_ELAPSE(150);
+    munit_assert_int(raft_state(CLUSTER_RAFT(1)), ==, RAFT_LEADER);
+
+    /* The new configuration is marked as committed on all servers. */
+    for (id = 1; id <= 3; id++) {
+        munit_assert_ullong(raft_commit_index(CLUSTER_RAFT(id)), ==, 3);
+        ASSERT_CONFIGURATION_INDEXES(id, 3 /* committed */,
+                                     0 /* uncommitted */);
+    }
+
+    /* Once it becomes leader, server 2 accepts a new configuration change. */
+    test_cluster_transfer(&f->cluster_, 1, 2);
+    CLUSTER_ELAPSE(100);
+    munit_assert_int(raft_state(CLUSTER_RAFT(2)), ==, RAFT_LEADER);
+    CLUSTER_SUBMIT(2 /* ID */, CHANGE, 4 /* n */, 3 /* V */, 1 /* S */);
+
+    return MUNIT_OK;
+}
